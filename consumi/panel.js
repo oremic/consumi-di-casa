@@ -2223,11 +2223,13 @@ function caldCard(x, now) {
       b.style.setProperty('--cl', '#EF9F27'); if (!c.to) b.classList.add('off'); return b;
     })()));
   // Biomassa e pompa di calore (ti 1-2) senza termostato della scheda: niente quadrante senza temperatura voluta (tg 0),
-  // niente programma senza fasce (fz "" e fa -2), niente − ⏻ + e note del bridge se la scheda non accetta comandi.
-  const nuovo = c.ti > 0, senzaProg = nuovo && c.fz === '' && c.fa === -2, senzaTasti = nuovo && !x.cmd;
+  // niente programma né riga del termostato senza fasce (fz "" e fa -2), niente − ⏻ + e note del bridge
+  // se la scheda non accetta comandi o non c'è il quadrante.
+  const nuovo = c.ti > 0, senzaQuadrante = nuovo && !c.tg, senzaProg = nuovo && c.fz === '' && c.fa === -2;
+  const senzaTasti = nuovo && (!x.cmd || senzaQuadrante);
   const box = climCarta(x.id, 'box cl-box cd-box fold' + (c.ch ? '' : ' cl-spento'), true,
     [el('h2', null, x.name), el('span', { class: 'cl-badge' }, badge)], ...[
-    nuovo && !c.tg ? null : dial,
+    senzaQuadrante ? null : dial,
     senzaTasti ? null : el('div', { class: 'cl-tasti' }, tondo('−', 'Meno', () => pm(-1)),
       tondo('⏻', c.ch ? 'Spegni i termosifoni' : 'Accendi i termosifoni', () => caldComando(x, 1, c.ch ? 0 : 1), 'cl-power'), tondo('+', 'Più', () => pm(1))),
     pillole,
@@ -2237,7 +2239,7 @@ function caldCard(x, now) {
     pc ? pcModo(x, pc) : null,
     senzaProg ? null : caldBarre(fasce, '#EF9F27'),
     senzaProg ? null : prog,
-    scheda ? termo : null,
+    scheda && !senzaProg ? termo : null,
     caldStoricoBox(x),
     el('p', { class: 'muted cl-nota' }, vecchio ? `Ultimo invio ${Math.round((now - x.t) / 60)} min fa.` : (x.pending || x.pendingFasce != null ? `Comando in arrivo alla ${w.nome}…` : `Aggiornato ${now - x.t} s fa.`),
       x.cmd || senzaTasti ? '' : ' Comandi dal sito spenti: attivali nella pagina della scheda, in Invio al sito Consumi.')].filter(Boolean));
