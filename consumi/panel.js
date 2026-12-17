@@ -2268,6 +2268,31 @@ function bmFase(x, b) {
     } } }, 'Pulizia braciere') : null),
     el('div', { class: 'bm-ciclo' }, ...ciclo));
 }
+// VMC (sola lettura): stato e velocità nel cartellino, temperature dei quattro flussi, recupero, ventilatori, batteria e consumo.
+function vmcCard(x, now) {
+  const v = x.vm, vecchio = now - x.t > OFFLINE_AFTER, acceso = v.st === 1 || v.st === 2;
+  const gr = t => `${fmt(t / 10, 1)}°`;
+  const badge = vecchio ? 'non risponde' : v.st === null ? 'stato non noto' : !acceso ? 'spenta'
+    : (v.st === 2 ? 'boost' : 'accesa') + (v.ve ? ` · velocità ${v.ve}` : '');
+  // Recupero di calore: quanto dell'aria esterna arriva alla temperatura della stanza (solo con salto di almeno 3°).
+  const rec = acceso && v.im !== null && v.ex !== null && v.ri !== null && Math.abs(v.ri - v.ex) >= 30
+    ? Math.round(100 * (v.im - v.ex) / (v.ri - v.ex)) : null;
+  const pillole = el('div', { class: 'cm-pills cd-pills' },
+    v.im !== null ? el('span', null, `Immissione ${gr(v.im)}`) : null,
+    v.ri !== null ? el('span', null, `Ripresa ${gr(v.ri)}`) : null,
+    v.ex !== null ? el('span', null, `Esterna ${gr(v.ex)}`) : null,
+    v.es !== null ? el('span', null, `Espulsione ${gr(v.es)}`) : null,
+    rec !== null && rec >= 0 && rec <= 100 ? el('span', null, `Recupero ${rec}%`) : null,
+    v.v1 !== null || v.v2 !== null ? el('span', null, `Ventilatori ${v.v1 !== null ? v.v1 + '%' : '–'} / ${v.v2 !== null ? v.v2 + '%' : '–'}`) : null,
+    v.bt !== null ? el('span', { class: v.bt ? 'pi-on' : '' }, (v.bt ? 'Batteria in funzione' : 'Batteria ferma') + (v.so !== null ? ` · soglia ${gr(v.so)}` : '')) : null,
+    v.pd === 1 ? el('span', null, 'Pompa di calore accesa') : null,
+    x.w !== null ? el('span', null, `${fmt(x.w, 0)} W`) : null);
+  const box = climCarta(x.id, 'box cl-box cd-box fold' + (acceso && !vecchio ? '' : ' cl-spento'), true,
+    [el('h2', null, x.name), el('span', { class: 'cl-badge' }, badge)], pillole,
+    el('p', { class: 'muted cl-nota' }, vecchio ? `Ultimo invio ${Math.round((now - x.t) / 60)} min fa.` : `Aggiornato ${now - x.t} s fa.`));
+  box.style.setProperty('--cl', acceso ? '#5DCAA5' : '#888780');
+  return box;
+}
 // Pompa di calore aria-acqua: COP, aria, compressore, resa, resistenza e sbrinamento.
 function pcPillole(p) {
   return [
@@ -2414,12 +2439,13 @@ renders.clim = async () => {
   const parti = [];
   if (d.clima.length) parti.push(el('div', { class: 'cl-griglia' }, ...d.clima.map(x => climaCard(x, d.now))));
   if (d.caldaia && d.caldaia.length) parti.push(el('div', { class: 'cl-griglia' }, ...d.caldaia.map(x => caldCard(x, d.now))));
+  if (d.vmc && d.vmc.length) parti.push(el('div', { class: 'cl-griglia' }, ...d.vmc.map(x => vmcCard(x, d.now))));
   const bridge = piThermostat(d.pi);
   if (bridge) parti.push(bridge);
   if (caldEdit) parti.push(caldProgramma());
   if (!parti.length) {
     return [el('div', { class: 'box' }, el('h2', null, 'Climatizzazione'),
-      el('p', { class: 'muted' }, 'Nessun clima né caldaia in questa casa. Aggiungi il Wemos clima o la scheda della caldaia in Case e dispositivi (ID e codice dalla loro pagina, in Invio al sito Consumi) e attiva l\'invio.'))];
+      el('p', { class: 'muted' }, 'Nessun clima, caldaia o VMC in questa casa. Aggiungi il Wemos clima, la scheda della caldaia o quella della VMC in Case e dispositivi (ID e codice dalla loro pagina, in Invio al sito Consumi) e attiva l\'invio.'))];
   }
   return parti;
 };

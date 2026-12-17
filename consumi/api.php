@@ -338,7 +338,7 @@ function handle_read($action, array $user) {
         // Pannello aperto: i clima con i comandi dal sito mandano ogni 5 s per un paio di minuti.
         casa_query('UPDATE casa_dispositivi SET veloce_t = ? WHERE casa = ? AND cs = 1 AND (clima IS NOT NULL OR cald IS NOT NULL) AND (veloce_t IS NULL OR veloce_t < ?)',
             [time() + CASA_FAST_SECONDS, $house, time() + CASA_FAST_SECONDS - 30]);
-        reply(['clima' => casa_clima_devices($house), 'caldaia' => casa_caldaia_devices($house), 'pi' => casa_pi_extra($house, time()), 'now' => time()]);
+        reply(['clima' => casa_clima_devices($house), 'caldaia' => casa_caldaia_devices($house), 'vmc' => casa_vmc_devices($house), 'pi' => casa_pi_extra($house, time()), 'now' => time()]);
     }
     $device = isset($_GET['dev']) ? $_GET['dev'] : '';
     if ($device !== CASA_TOTAL && (!casa_valid_id($device) || !casa_device($account, $device))) {

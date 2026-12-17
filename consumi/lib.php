@@ -151,7 +151,9 @@ function casa_upgrade() {
         // Chi sta a un posto del bridge: se il posto passa a un altro dispositivo, la sua stanza non resta.
         ['casa_matter', 'chi', 'VARCHAR(64) NULL'],
         // Caldaia a biomassa e pompa di calore aria-acqua: dati in più («bm» o «pc», JSON già controllato) e loro storico.
-        ['casa_dispositivi', 'cald_x', 'TEXT NULL'], ['casa_cald_storico', 'x1', 'INT NULL'], ['casa_cald_storico', 'x2', 'INT NULL']];
+        ['casa_dispositivi', 'cald_x', 'TEXT NULL'], ['casa_cald_storico', 'x1', 'INT NULL'], ['casa_cald_storico', 'x2', 'INT NULL'],
+        // VMC (ventilazione con recupero di calore): ultimo stato «vm», JSON già controllato.
+        ['casa_dispositivi', 'vmc', 'TEXT NULL']];
     foreach ($columns as list($table, $column, $type)) {
         try {
             $db->query("SELECT $column FROM $table WHERE 1 = 0");
@@ -623,6 +625,9 @@ function casa_store_sample(array $device, array $m, $retry = true) {
                 casa_cald_record($device['device_id'], (int) $m['t'], json_decode($cald, true), $extra === null ? null : json_decode($extra, true));
             }
         }
+        if (isset($m['vm'])) {
+            casa_query('UPDATE casa_dispositivi SET vmc = ? WHERE device_id = ?', [casa_vmc_state($m['vm']), $device['device_id']]);
+        }
         foreach ($m['c'] as $number => $c) {
             // Relè della linea: quello con lo stesso numero, o l'unico del dispositivo; null se non lo manda.
             $relay = $outs === null || $outs === '' ? null : $outs[min($number, strlen($outs) - 1)] === '1';
@@ -768,6 +773,24 @@ function casa_cald_extra(array $m, $ti) {
     }
     return json_encode([$key => $out]);
 }
+// VMC, sola lettura. «vm»: st stato (-1 non noto, 0 spenta, 1 accesa, 2 boost), ve velocità (0 non nota, 1-3),
+// temperature in decimi (-999 non nota): ri ripresa dalle stanze, im immissione nelle stanze, ex aria esterna, es espulsione;
+// v1 v2 ventilatori in % (-1), bt batteria di integrazione in funzione (-1, 0, 1), pd pompa di calore accesa (-1, 0, 1),
+// so soglia della batteria in decimi (-999). Il valore più basso di ogni campo vuol dire «non noto» e diventa null.
+const CASA_VMC = ['st' => [-1, 2], 've' => [0, 3], 'ri' => [-999, 600], 'im' => [-999, 600], 'ex' => [-999, 600], 'es' => [-999, 600],
+    'v1' => [-1, 100], 'v2' => [-1, 100], 'bt' => [-1, 1], 'pd' => [-1, 1], 'so' => [-999, 600]];
+function casa_vmc_state($v) {
+    if (!is_array($v) || !isset($v['st']) || !is_int($v['st']) || $v['st'] < -1 || $v['st'] > 2) {
+        return null;
+    }
+    $out = [];
+    foreach (CASA_VMC as $k => $r) {
+        $ok = isset($v[$k]) && is_int($v[$k]) && $v[$k] >= $r[0] && $v[$k] <= $r[1];
+        $out[$k] = $ok && $v[$k] !== $r[0] ? $v[$k] : null;
+    }
+    return json_encode($out);
+}
+
 const CASA_CALD_EXTRA = ['sn' => [-600, 600], 'me' => [-600, 600], 'gf' => [0, 255], 'gk' => [0, 255]];
 const CASA_CALD_KEEP = 366 * 86400;   // storico e guasti della caldaia tenuti un anno
 // Periodi dello storico della caldaia: [durata, passo dei punti] in secondi.
@@ -880,7 +903,7 @@ function casa_valid_sample($m) {
         return false;
     }
     // A probe-only device (a Shelly 1 with the add-on) sends no lines, only its readings.
-    if (!is_array($m['c']) || (!$m['c'] && empty($m['env']) && !isset($m['r'])) || count($m['c']) > CASA_MAX_CHANNELS || ($m['c'] && array_keys($m['c']) !== range(0, count($m['c']) - 1))) {
+    if (!is_array($m['c']) || (!$m['c'] && empty($m['env']) && !isset($m['r']) && !isset($m['vm'])) || count($m['c']) > CASA_MAX_CHANNELS || ($m['c'] && array_keys($m['c']) !== range(0, count($m['c']) - 1))) {
         return false;
     }
     foreach ($m['c'] as $c) {
@@ -2267,6 +2290,17 @@ function casa_caldaia_devices($house) {
         $fasce = $row['cald_f'] !== null && (int) $row['cald_ft'] >= $now - CASA_CMD_TTL ? ($row['cald_f'] === '-' ? '' : $row['cald_f']) : null;
         return ['id' => $row['device_id'], 'name' => $row['nome'], 't' => (int) $row['last_t'], 'cd' => json_decode($row['cald'], true),
             'cx' => $row['cald_x'] === null ? null : json_decode($row['cald_x'], true), 'cmd' => (bool) $row['cs'], 'pending' => $pending, 'pendingFasce' => $fasce];
+    }, $rows);
+}
+
+// VMC della casa: ultimo stato e watt della sua prima linea (la presa che la alimenta), se la manda.
+function casa_vmc_devices($house) {
+    $rows = casa_query('SELECT d.device_id, d.nome, d.last_t, d.vmc, k.w FROM casa_dispositivi d
+        LEFT JOIN casa_canali k ON k.device_id = d.device_id AND k.canale = 0
+        WHERE d.casa = ? AND d.attivo = 1 AND d.vmc IS NOT NULL ORDER BY d.ordine, d.nome', [(int) $house])->fetchAll();
+    return array_map(function ($row) {
+        return ['id' => $row['device_id'], 'name' => $row['nome'], 't' => (int) $row['last_t'], 'vm' => json_decode($row['vmc'], true),
+            'w' => $row['w'] === null ? null : (float) $row['w']];
     }, $rows);
 }
 
